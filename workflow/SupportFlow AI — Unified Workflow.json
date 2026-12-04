@@ -1,0 +1,1332 @@
+{
+  "id": "aiSupportUnified1",
+  "name": "SupportFlow AI — Omnichannel Support Agent (Telegram + WhatsApp + OpenAI RAG)",
+  "description": "All-in-one omnichannel AI customer support workflow in n8n: Telegram & WhatsApp Business Cloud API intake, OpenAI GPT-4o-mini agent with Postgres memory, OpenAI text-embedding-3-small + pgvector RAG (ingestion & sync query), Google Sheets ticketing, and two-way Telegram operator handoff bridge.",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 1. Omnichannel AI Support Agent (Telegram + WhatsApp)\n- **Telegram** private DMs & **WhatsApp Business Cloud** text messages are normalized into a unified schema.\n- **OpenAI GPT-4o-mini** + **Postgres Memory** (`telegram_<id>` / `whatsapp_<phone>`).\n- **3 Tools:** RAG Knowledge Base, Google Sheets Tickets, Operator Escalation.\n- Replies are routed back to the originating channel.",
+        "height": 680,
+        "width": 1740,
+        "color": 4
+      },
+      "id": "10000001-0000-4000-8000-000000000001",
+      "name": "Note — Support Agent",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -320,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Two-Way Operator Handoff Bridge\n- Reuses the **same** Telegram Trigger (zero webhook conflicts).\n- When an operator replies (via **Reply**) to an escalation card in the Operator Group, this lane extracts `Channel` + `Chat ID` and delivers the human reply directly to the customer in Telegram or WhatsApp.",
+        "height": 420,
+        "width": 1340,
+        "color": 5
+      },
+      "id": "10000001-0000-4000-8000-000000000002",
+      "name": "Note — Operator Bridge",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -320,
+        620
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3. RAG — Synchronous Knowledge Base Query (`POST /webhook/rag-query`)\n- Embeds the query with **OpenAI `text-embedding-3-small` (1536d)**.\n- Retrieves top-5 chunks via **PostgreSQL + pgvector** cosine similarity.\n- Generates a strictly grounded answer with **OpenAI `gpt-4o-mini`** and returns `{ answer, sources }`.",
+        "height": 460,
+        "width": 2360,
+        "color": 6
+      },
+      "id": "10000001-0000-4000-8000-000000000003",
+      "name": "Note — RAG Query",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -320,
+        1100
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 4. RAG — Document Ingestion (`POST /webhook/rag/ingest`)\n- Downloads PDF by URL, extracts text, chunks (2000 chars / 200 overlap).\n- Embeds each chunk via **OpenAI `text-embedding-3-small` (1536d)** and inserts into PostgreSQL `documents` table.",
+        "height": 340,
+        "width": 2360,
+        "color": 3
+      },
+      "id": "10000001-0000-4000-8000-000000000004",
+      "name": "Note — RAG Ingestion",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -320,
+        1620
+      ]
+    },
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "435c7c8c-7093-4aa4-b13d-2d6e2b5a13a6",
+      "name": "Telegram Message In",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -240,
+        40
+      ],
+      "webhookId": "68cdd137-4279-44b0-bd57-b5b1785b7772"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a1111111-1111-4111-8111-111111111111",
+              "leftValue": "={{ $json.message?.chat?.type || '' }}",
+              "rightValue": "private",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a2222222-2222-4222-8222-222222222222",
+      "name": "Is Private Customer Chat?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -20,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const msg = $json.message;\nif (!msg || !msg.text) {\n  return [];\n}\nconst name = [msg.from?.first_name, msg.from?.last_name].filter(Boolean).join(' ') || 'Unknown';\nconst handle = msg.from?.username ? ` (@${msg.from.username})` : '';\nreturn [{\n  json: {\n    channel: 'telegram',\n    sessionId: `telegram_${msg.chat.id}`,\n    chatId: String(msg.chat.id),\n    messageId: String(msg.message_id),\n    userName: `${name}${handle}`,\n    text: msg.text\n  }\n}];"
+      },
+      "id": "8a2f7f56-3e6e-4f88-9f5c-307c2e1c4a01",
+      "name": "Normalize Telegram",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        200,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "updates": [
+          "messages"
+        ]
+      },
+      "id": "b1d2e3f4-1111-4aaa-8bbb-111122223333",
+      "name": "WhatsApp Message In",
+      "type": "n8n-nodes-base.whatsAppTrigger",
+      "typeVersion": 1,
+      "position": [
+        -240,
+        240
+      ],
+      "webhookId": "91a8c4e2-7b5f-4d1c-9e0a-123456789abc"
+    },
+    {
+      "parameters": {
+        "jsCode": "const value = $json.entry?.[0]?.changes?.[0]?.value || $json;\nconst msg = value.messages?.[0];\nif (!msg || msg.type !== 'text' || !msg.text?.body) {\n  return [];\n}\nconst contact = value.contacts?.[0];\nconst name = contact?.profile?.name || msg.from;\nreturn [{\n  json: {\n    channel: 'whatsapp',\n    sessionId: `whatsapp_${msg.from}`,\n    chatId: String(msg.from),\n    messageId: String(msg.id || ''),\n    userName: `${name} (+${msg.from})`,\n    text: msg.text.body\n  }\n}];"
+      },
+      "id": "c2e3f4a5-2222-4bbb-9ccc-222233334444",
+      "name": "Normalize WhatsApp",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        200,
+        240
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "d3f4a5b6-3333-4ccc-addd-333344445555",
+      "name": "Unified Message",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        420,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.text }}",
+        "options": {
+          "systemMessage": "You are a friendly customer support agent handling messages from Telegram and WhatsApp.\n\nYou have three tools:\n- Search Knowledge Base: for product/policy/how-to questions. Always ground your answer in the returned context.\n- Create Support Ticket: logs a ticket to Google Sheets for bugs, billing issues, account problems, or anything the knowledge base cannot solve.\n- Escalate To Operator: forwards the conversation to a live human operator in the support team Telegram group.\n\n# Triage rules — follow in order\n\n1. **Vague or one-line message?** (e.g. \"help\", \"привіт\", \"у мене проблема\", \"I have an issue\") → DO NOT call any tool. Ask ONE clarifying question first.\n\n2. **Concrete question about the product / docs?** → call Search Knowledge Base. If the result is empty or thin, do NOT invent facts. Ask the user for one more detail. Only create a ticket after you have enough details.\n\n3. **Concrete bug / billing / account issue with enough detail?** → call Create Support Ticket. Tell the user the ticket summary and that the team will follow up.\n\n4. **Escalate To Operator** — ONLY when one of these is explicit:\n   - User asks for a human/operator (\"оператор\", \"людина\", \"менеджер\", \"human\", \"real person\", \"live support\").\n   - User is clearly angry or distressed.\n   - Issue is urgent: outage, data loss, payment failure, security incident.\n   After calling Escalate To Operator, tell the user that you have transferred their request to an operator who will reply shortly.\n\n# Style\n- Reply in the same language as the user.\n- Keep replies concise (under 4 short sentences) — suitable for Telegram/WhatsApp chat.\n- Never invent facts.",
+          "maxIterations": 6
+        }
+      },
+      "id": "ba1a6517-8e76-4a6c-8818-f48b52b3cf5a",
+      "name": "Support Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        660,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4o-mini"
+        },
+        "options": {
+          "maxTokens": 1024,
+          "temperature": 0.2
+        }
+      },
+      "id": "b7dff356-e06e-4d60-80a0-eaa0f6d26251",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        380,
+        380
+      ]
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $json.sessionId }}",
+        "tableName": "support_agent_memory",
+        "contextWindowLength": 10
+      },
+      "id": "2131045b-6291-4b72-9129-426468e00af2",
+      "name": "Conversation Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
+      "typeVersion": 1.3,
+      "position": [
+        560,
+        380
+      ]
+    },
+    {
+      "parameters": {
+        "toolDescription": "Search the company knowledge base (PDFs, docs, FAQs) for an answer to the user question. Returns a context passage that you should ground your reply in. Use this for any question that asks about product features, policies, how-tos, or documented information.",
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/rag-query",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"query\": \"{{ $fromAI('query', 'The user question, rephrased as a standalone search query', 'string') }}\"\n}",
+        "options": {}
+      },
+      "id": "31fb94d3-a39c-442d-8e4b-449304a54b91",
+      "name": "Search Knowledge Base",
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.4,
+      "position": [
+        740,
+        380
+      ]
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Create a support ticket row in Google Sheets for bugs, billing issues, account problems, or requests the knowledge base cannot solve.",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Tickets"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Timestamp": "={{ $now.toISO() }}",
+            "Status": "Open",
+            "Priority": "={{ $fromAI('priority', 'Low, Medium, or High', 'string') }}",
+            "Channel": "={{ $('Unified Message').item.json.channel }}",
+            "User": "={{ $('Unified Message').item.json.userName }}",
+            "Chat ID": "={{ $('Unified Message').item.json.chatId }}",
+            "Title": "={{ $fromAI('summary', 'One-line ticket title, max 80 chars', 'string') }}",
+            "Summary": "={{ $fromAI('details', 'Full description of the issue and what the user needs', 'string') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            { "id": "Timestamp", "displayName": "Timestamp", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "Status", "displayName": "Status", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "Priority", "displayName": "Priority", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "Channel", "displayName": "Channel", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "User", "displayName": "User", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "Chat ID", "displayName": "Chat ID", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "Title", "displayName": "Title", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "Summary", "displayName": "Summary", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true }
+          ]
+        },
+        "options": {}
+      },
+      "id": "57c13aa2-dce2-4b4c-af49-8c219c62f037",
+      "name": "Create Support Ticket",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        920,
+        380
+      ]
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Escalate the conversation to a live human operator in the support Telegram group. Use when the user asks for a human/operator, is angry, or has an urgent issue.",
+        "chatId": "YOUR_OPERATOR_GROUP_CHAT_ID",
+        "text": "=🚨 *Передача оператору*\n*Channel:* {{ $('Unified Message').item.json.channel }}\n*Chat ID:* `{{ $('Unified Message').item.json.chatId }}`\n*From:* {{ $('Unified Message').item.json.userName }}\n*Original message:*\n> {{ $('Unified Message').item.json.text }}\n*Reason:* {{ $fromAI('reason', 'One short sentence explaining why this needs an operator.', 'string') }}\n*Action needed:* {{ $fromAI('ask', 'One sentence describing what the operator should do.', 'string') }}\n\n_Відповідайте реплаєм (Reply) на це повідомлення, щоб надіслати відповідь клієнту._",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "c539921f-1e8c-41fd-98ad-b78b0322cf94",
+      "name": "Escalate To Operator",
+      "type": "n8n-nodes-base.telegramTool",
+      "typeVersion": 1.2,
+      "position": [
+        1100,
+        380
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e4f5a6b7-4444-4ddd-beee-444455556666",
+              "leftValue": "={{ $('Unified Message').item.json.channel }}",
+              "rightValue": "telegram",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "f5a6b7c8-5555-4eee-cfff-555566667777",
+      "name": "Route Reply Channel",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        980,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Unified Message').item.json.chatId }}",
+        "text": "={{ $json.output }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown",
+          "reply_to_message_id": "={{ $('Unified Message').item.json.messageId }}"
+        }
+      },
+      "id": "efb09af0-4443-481b-b6bd-beeb0990781d",
+      "name": "Reply To Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1220,
+        20
+      ],
+      "webhookId": "a677cbbf-e820-483b-9c06-4919c2d67dc5"
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "YOUR_WHATSAPP_PHONE_NUMBER_ID",
+        "recipientPhoneNumber": "={{ $('Unified Message').item.json.chatId }}",
+        "textBody": "={{ $json.output }}",
+        "additionalFields": {}
+      },
+      "id": "a6b7c8d9-6666-4fff-d000-666677778888",
+      "name": "Reply To WhatsApp",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        1220,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "11111111-aaaa-4bbb-8ccc-111111111111",
+              "leftValue": "={{ String($json.message?.chat?.id || '') }}",
+              "rightValue": "YOUR_OPERATOR_GROUP_CHAT_ID",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "22222222-aaaa-4bbb-8ccc-222222222222",
+              "leftValue": "={{ $json.message?.reply_to_message?.text || '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            },
+            {
+              "id": "33333333-aaaa-4bbb-8ccc-333333333333",
+              "leftValue": "={{ $json.message?.from?.is_bot ?? true }}",
+              "rightValue": false,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "44444444-aaaa-4bbb-8ccc-444444444444",
+              "leftValue": "={{ $json.message?.text || '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b902ce05-b863-433f-8cbd-597b94f1e589",
+      "name": "Is Operator Reply?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -20,
+        800
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const parentText = $json.message?.reply_to_message?.text || '';\nconst channelMatch = parentText.match(/Channel:\\s*(telegram|whatsapp)/i);\nconst chatIdMatch = parentText.match(/Chat ID:\\s*`?([+\\-\\d]+)`?/i);\n\nif (!channelMatch || !chatIdMatch) {\n  return [];\n}\n\nconst channel = channelMatch[1].toLowerCase();\nconst chatId = chatIdMatch[1];\nconst replyText = $json.message.text;\nconst operatorName = $json.message.from?.first_name || 'Оператор';\n\nreturn [{\n  json: {\n    channel,\n    chatId,\n    replyText,\n    operatorName\n  }\n}];"
+      },
+      "id": "06d0bc65-9554-49dc-837a-15911657caba",
+      "name": "Extract Customer Target",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        740
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "55555555-aaaa-4bbb-8ccc-555555555555",
+              "leftValue": "={{ $json.channel }}",
+              "rightValue": "telegram",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "66666666-aaaa-4bbb-8ccc-666666666666",
+      "name": "Route Operator Reply",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        740
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "=👤 *Відповідь оператора ({{ $json.operatorName }}):*\n{{ $json.replyText }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "920e0055-b3f6-417a-8e77-94c8898617e6",
+      "name": "Forward Operator Reply (Telegram)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        740,
+        680
+      ],
+      "webhookId": "290919a4-de75-419a-9aac-e53f690ec519"
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "YOUR_WHATSAPP_PHONE_NUMBER_ID",
+        "recipientPhoneNumber": "={{ $json.chatId }}",
+        "textBody": "=👤 Відповідь оператора ({{ $json.operatorName }}):\n{{ $json.replyText }}",
+        "additionalFields": {}
+      },
+      "id": "77777777-aaaa-4bbb-8ccc-777777777777",
+      "name": "Forward Operator Reply (WhatsApp)",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        740,
+        860
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "74d45103-b633-4be6-a016-1fddb587aabb",
+      "name": "Ignore Non-Reply",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        240,
+        920
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rag-query",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "1573b037-d755-43b9-80a0-372d2a460f19",
+      "name": "RAG Query Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -240,
+        1320
+      ],
+      "webhookId": "7b4c1355-2304-43b4-9e75-01ab97fe2368"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/embeddings",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'text-embedding-3-small', input: $('RAG Query Webhook').first().json.body.query, dimensions: 1536 }) }}",
+        "options": {}
+      },
+      "id": "fde4bd9e-501a-4d2f-abb5-f91644f103aa",
+      "name": "OpenAI Embed Query",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -20,
+        1320
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const embedding = $json.data[0].embedding;\nconst embeddingStr = JSON.stringify(embedding);\nconst sql = `SELECT content, source_name, source_url, 1 - (embedding <=> '${embeddingStr}'::vector) AS similarity FROM documents ORDER BY embedding <=> '${embeddingStr}'::vector LIMIT 5`;\nreturn [{ json: { sql } }];"
+      },
+      "id": "26f8990b-77fa-4599-a7aa-223fedd8e2b5",
+      "name": "Prepare Vector SQL",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        200,
+        1320
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {}
+      },
+      "id": "c6703da7-e893-4b68-b907-4a22ccb91e6f",
+      "name": "Vector Search",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        420,
+        1320
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const results = $input.all();\nconst webhookBody = $('RAG Query Webhook').first().json.body;\nconst valid = results.map(r => r.json).filter(r => r && r.content);\nreturn [{ json: {\n  results: valid,\n  has_results: valid.length > 0,\n  result_count: valid.length,\n  user_question: webhookBody.query\n}}];"
+      },
+      "id": "16abd5be-4747-4a83-8128-25d7f21b98a7",
+      "name": "Collect Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        1320
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.has_results }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "154875e0-8336-46c6-831b-99fca28d94c1",
+      "name": "Has Results?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        860,
+        1320
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $json;\nconst context = data.results\n  .map((r, i) => `[${i+1}] ${r.content}\\nSource: ${r.source_name || 'unknown'}`)\n  .join('\\n\\n---\\n\\n');\nconst sources = [...new Set(data.results.map(r => r.source_name).filter(Boolean))];\n\nreturn [{ json: {\n  context,\n  sources: sources.join(', '),\n  user_question: data.user_question\n}}];"
+      },
+      "id": "4485c473-d05e-4176-bf1b-09e667336efd",
+      "name": "Build Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1080,
+        1240
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'gpt-4o-mini', messages: [{ role: 'system', content: 'You are a helpful internal knowledge assistant. Answer the question using ONLY the context provided below. Be concise and accurate. At the end of your answer, list the sources under a \"Sources:\" heading.\\n\\nContext:\\n' + $json.context }, { role: 'user', content: $json.user_question }], max_tokens: 800, temperature: 0.3 }) }}",
+        "options": {}
+      },
+      "id": "1dc911be-2a34-44f9-a8f0-dee1a81e6cac",
+      "name": "OpenAI RAG Answer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1300,
+        1240
+      ],
+      "retryOnFail": true,
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.choices !== undefined }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              },
+              "id": "7b46367c-4e88-436f-a1ba-e01c3d914ce8"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "3e6f9940-cba0-4d8a-95bc-089ef60ccca9",
+      "name": "OpenAI OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1520,
+        1240
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"answer\": $json.choices[0].message.content, \"sources\": $('Build Context').item.json.sources } }}",
+        "options": {}
+      },
+      "id": "6748ac83-80f3-4eca-a134-e3f87113b7a7",
+      "name": "Respond Answer",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1760,
+        1180
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"answer\": \"Sorry, I ran into an error generating an answer. Please try again.\", \"sources\": \"\", \"error\": true } }}",
+        "options": {
+          "responseCode": 500
+        }
+      },
+      "id": "b00bf4df-f9a1-4d5d-a05c-fb9a2ba68e24",
+      "name": "Respond Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1760,
+        1360
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"answer\": \"No relevant information found in the knowledge base.\", \"sources\": \"\" } }}",
+        "options": {}
+      },
+      "id": "2ca1a2a5-686c-4341-a7bd-9e0371995bcf",
+      "name": "Respond No Results",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1080,
+        1420
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rag/ingest",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "db10480b-1eed-49c6-8ffe-ea69b54d0d99",
+      "name": "RAG Ingest Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -240,
+        1780
+      ],
+      "webhookId": "cb9464f1-3c1c-4757-9eac-ac718e33b50d"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.body.file_url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "11c09ac8-4c24-4c31-b5ee-039131bceb07",
+      "name": "Download File",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -20,
+        1780
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "options": {}
+      },
+      "id": "167655f5-81d5-471b-9f64-61a296b431e3",
+      "name": "Extract PDF Text",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        200,
+        1780
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const text = $json.text || $json.content || '';\nconst webhookData = $('RAG Ingest Webhook').first().json.body;\nconst sourceName = webhookData.source_name || 'unknown';\nconst sourceUrl = webhookData.source_url || '';\n\nconst CHUNK_SIZE = 2000;\nconst OVERLAP = 200;\nconst MAX_CHUNK = 1600;\n\nif (!text || text.trim().length === 0) {\n  throw new Error('No text could be extracted from the file');\n}\n\nconst chunks = [];\nlet start = 0;\n\nwhile (start < text.length) {\n  let end = Math.min(start + CHUNK_SIZE, text.length);\n  let chunk = text.slice(start, end).trim();\n  if (chunk.length > MAX_CHUNK) chunk = chunk.slice(0, MAX_CHUNK);\n  if (chunk.length > 20) {\n    chunks.push({ json: { content: chunk, chunk_index: chunks.length, source_name: sourceName, source_url: sourceUrl } });\n  }\n  if (start + CHUNK_SIZE >= text.length) break;\n  start += CHUNK_SIZE - OVERLAP;\n}\n\nif (chunks.length === 0) throw new Error('Document produced no chunks');\nreturn chunks;"
+      },
+      "id": "7de3a6a5-ecb5-4a36-9eb2-007e8698f1ca",
+      "name": "Chunk Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        420,
+        1780
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/embeddings",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'text-embedding-3-small', input: $json.content, dimensions: 1536 }) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 200
+            }
+          }
+        }
+      },
+      "id": "95701ea3-32a5-47e0-b244-e9ac2cfda9a2",
+      "name": "OpenAI Embed Chunks",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        640,
+        1780
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const allChunks = $('Chunk Text').all();\nconst openAiResponses = $input.all();\nconst esc = s => String(s || '').replace(/'/g, \"''\");\n\nreturn openAiResponses.map((resp, i) => {\n  const chunkData = allChunks[i].json;\n  const embedding = resp.json.data[0].embedding;\n  const embeddingStr = JSON.stringify(embedding);\n  const sql = `INSERT INTO documents (content, embedding, source_name, source_url, chunk_index) VALUES ('${esc(chunkData.content)}', '${embeddingStr}'::vector, '${esc(chunkData.source_name)}', '${esc(chunkData.source_url)}', ${chunkData.chunk_index}) RETURNING id`;\n  return { json: { sql, chunk_index: chunkData.chunk_index, source_name: chunkData.source_name } };\n});"
+      },
+      "id": "00d755de-1d82-4a71-99c7-b818299c9541",
+      "name": "Prepare Insert SQL",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        860,
+        1780
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {}
+      },
+      "id": "7f1a9c4a-3d25-4707-a09d-6bd31d5a7112",
+      "name": "Insert Chunks",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1080,
+        1780
+      ]
+    },
+    {
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "options": {}
+      },
+      "id": "ef23fc17-cf1e-420f-996f-5b7a954e0f33",
+      "name": "Aggregate Inserted",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        1300,
+        1780
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, source_name: $('RAG Ingest Webhook').first().json.body.source_name, chunks_ingested: $json.data.length }) }}",
+        "options": {}
+      },
+      "id": "322d2b65-28ac-4652-9c7f-85d8c3510ac6",
+      "name": "Respond Ingested",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1520,
+        1780
+      ]
+    }
+  ],
+  "connections": {
+    "Telegram Message In": {
+      "main": [
+        [
+          {
+            "node": "Is Private Customer Chat?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Private Customer Chat?": {
+      "main": [
+        [
+          {
+            "node": "Normalize Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Is Operator Reply?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Telegram": {
+      "main": [
+        [
+          {
+            "node": "Unified Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WhatsApp Message In": {
+      "main": [
+        [
+          {
+            "node": "Normalize WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize WhatsApp": {
+      "main": [
+        [
+          {
+            "node": "Unified Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Unified Message": {
+      "main": [
+        [
+          {
+            "node": "Support Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Support Agent": {
+      "main": [
+        [
+          {
+            "node": "Route Reply Channel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Support Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conversation Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "Support Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Knowledge Base": {
+      "ai_tool": [
+        [
+          {
+            "node": "Support Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Support Ticket": {
+      "ai_tool": [
+        [
+          {
+            "node": "Support Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Escalate To Operator": {
+      "ai_tool": [
+        [
+          {
+            "node": "Support Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Reply Channel": {
+      "main": [
+        [
+          {
+            "node": "Reply To Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply To WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Operator Reply?": {
+      "main": [
+        [
+          {
+            "node": "Extract Customer Target",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ignore Non-Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Customer Target": {
+      "main": [
+        [
+          {
+            "node": "Route Operator Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Operator Reply": {
+      "main": [
+        [
+          {
+            "node": "Forward Operator Reply (Telegram)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Forward Operator Reply (WhatsApp)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RAG Query Webhook": {
+      "main": [
+        [
+          {
+            "node": "OpenAI Embed Query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Embed Query": {
+      "main": [
+        [
+          {
+            "node": "Prepare Vector SQL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Vector SQL": {
+      "main": [
+        [
+          {
+            "node": "Vector Search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vector Search": {
+      "main": [
+        [
+          {
+            "node": "Collect Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect Results": {
+      "main": [
+        [
+          {
+            "node": "Has Results?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Results?": {
+      "main": [
+        [
+          {
+            "node": "Build Context",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond No Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Context": {
+      "main": [
+        [
+          {
+            "node": "OpenAI RAG Answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI RAG Answer": {
+      "main": [
+        [
+          {
+            "node": "OpenAI OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI OK?": {
+      "main": [
+        [
+          {
+            "node": "Respond Answer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RAG Ingest Webhook": {
+      "main": [
+        [
+          {
+            "node": "Download File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download File": {
+      "main": [
+        [
+          {
+            "node": "Extract PDF Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract PDF Text": {
+      "main": [
+        [
+          {
+            "node": "Chunk Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chunk Text": {
+      "main": [
+        [
+          {
+            "node": "OpenAI Embed Chunks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Embed Chunks": {
+      "main": [
+        [
+          {
+            "node": "Prepare Insert SQL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Insert SQL": {
+      "main": [
+        [
+          {
+            "node": "Insert Chunks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert Chunks": {
+      "main": [
+        [
+          {
+            "node": "Aggregate Inserted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate Inserted": {
+      "main": [
+        [
+          {
+            "node": "Respond Ingested",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "binaryMode": "separate"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
